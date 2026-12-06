@@ -1,0 +1,31 @@
+[package]
+name = "pixachu"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+image = "0.25.10"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+
+unwrap_used = "warn"
+expect_used = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+print_stdout = "warn"
+
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
+unreadable_literal = "allow"
