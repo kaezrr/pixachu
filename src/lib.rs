@@ -160,11 +160,11 @@ impl Pixel {
     }
 
     fn green(self) -> u32 {
-        u32::from(self.r)
+        u32::from(self.g)
     }
 
     fn blue(self) -> u32 {
-        u32::from(self.r)
+        u32::from(self.b)
     }
 
     fn luminance(self) -> u32 {
@@ -174,9 +174,11 @@ impl Pixel {
     fn saturation(self) -> u32 {
         let c_min = self.r.min(self.g).min(self.b);
         let c_max = self.r.max(self.g).max(self.b);
-        let delta = c_max - c_min;
-
-        if c_max == 0 { 0 } else { u32::from(delta) }
+        if c_max == 0 {
+            0
+        } else {
+            u32::from(c_max - c_min) / u32::from(c_max)
+        }
     }
 
     fn hue(self) -> u32 {
