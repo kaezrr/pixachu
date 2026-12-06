@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+anyhow = "1.0.105"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 image = "0.25.10"
 
 [profile.dev]
@@ -24,7 +27,6 @@ unwrap_used = "warn"
 expect_used = "warn"
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
-print_stdout = "warn"
 
 cast_possible_truncation = "allow"
 cast_precision_loss = "allow"
