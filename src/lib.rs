@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use clap::Parser;
-use image::{DynamicImage, ImageBuffer, Rgb};
+use image::DynamicImage;
 
 #[must_use]
 pub fn apply_pixel_sort_filter(mut image: DynamicImage, settings: SortSettings) -> DynamicImage {
@@ -12,8 +12,11 @@ pub fn apply_pixel_sort_filter(mut image: DynamicImage, settings: SortSettings) 
     }
 
     let mut rgb = image.to_rgb8();
-    let spans = calculate_spans(&image);
-    sort_spans(&mut rgb, &spans, settings);
+    let width = image.width() as usize;
+
+    let image = bytemuck::cast_slice_mut(rgb.as_mut_slice());
+    let spans = calculate_spans(image, width);
+    sort_spans(image, width, &spans, settings);
 
     let mut final_image = DynamicImage::from(rgb);
     if settings.direction == SortDirection::Vertically {
@@ -64,53 +67,46 @@ pub struct SortSettings {
     pub descending: bool,
 }
 
-fn within_luma_range(luma: u8) -> bool {
-    const MIN: f32 = 0.25;
-    const MAX: f32 = 0.75;
-    let value = f32::from(luma) / 255.0;
-    (MIN..=MAX).contains(&value)
+#[expect(clippy::cast_sign_loss, reason = "Casts use positive values")]
+fn within_luma_range(luma: u32) -> bool {
+    const MIN: u32 = (2_550_000.0 * 0.25) as u32;
+    const MAX: u32 = (2_550_000.0 * 0.75) as u32;
+    (MIN..=MAX).contains(&luma)
 }
 
 #[derive(Debug, Clone, Copy)]
 struct Span {
-    row: u32,
-    start: u32,
-    end: u32,
+    row: usize,
+    start: usize,
+    end: usize,
 }
 
 impl Span {
-    const fn as_range(&self, width: u32) -> Range<usize> {
-        let start = (width * self.row + self.start) as usize;
-        let end = (width * self.row + self.end) as usize;
+    const fn as_range(&self, width: usize) -> Range<usize> {
+        let start = width * self.row + self.start;
+        let end = width * self.row + self.end;
         start..end
     }
 }
 
-fn calculate_spans(image: &DynamicImage) -> Vec<Span> {
-    let mut luma = image.to_luma8();
-
-    for pixel in luma.pixels_mut() {
-        pixel.0[0] = u8::from(within_luma_range(pixel.0[0])) * 0xFF;
-    }
-
+fn calculate_spans(image: &[Pixel], width: usize) -> Vec<Span> {
     let mut spans = Vec::new();
-    let width = luma.width();
 
-    for (_, row) in luma.enumerate_rows() {
+    for (row, pixel_row) in image.chunks(width).enumerate() {
         let mut current_span: Option<Span> = None;
 
-        for (x, row, pixel) in row {
+        for (start, pixel) in pixel_row.iter().enumerate() {
             // Check if white
-            if pixel.0[0] == u8::MAX {
+            if within_luma_range(pixel.luminance()) {
                 if current_span.is_none() {
                     current_span = Some(Span {
                         row,
-                        start: x,
+                        start,
                         end: width,
                     });
                 }
             } else if let Some(mut span) = current_span.take() {
-                span.end = x;
+                span.end = start;
                 spans.push(span);
             }
         }
@@ -123,10 +119,7 @@ fn calculate_spans(image: &DynamicImage) -> Vec<Span> {
     spans
 }
 
-fn sort_spans(image: &mut ImageBuffer<Rgb<u8>, Vec<u8>>, spans: &[Span], settings: SortSettings) {
-    let width = image.width();
-
-    let slice: &mut [Pixel] = bytemuck::cast_slice_mut(image.as_mut_slice());
+fn sort_spans(image: &mut [Pixel], width: usize, spans: &[Span], settings: SortSettings) {
     let sort_key = |pixel: &Pixel| match settings.by {
         SortBy::Red => pixel.red(),
         SortBy::Green => pixel.green(),
@@ -139,9 +132,9 @@ fn sort_spans(image: &mut ImageBuffer<Rgb<u8>, Vec<u8>>, spans: &[Span], setting
     for span in spans {
         let range = span.as_range(width);
         if settings.descending {
-            slice[range].sort_unstable_by_key(|pixel| std::cmp::Reverse(sort_key(pixel)));
+            image[range].sort_unstable_by_key(|pixel| std::cmp::Reverse(sort_key(pixel)));
         } else {
-            slice[range].sort_unstable_by_key(sort_key);
+            image[range].sort_unstable_by_key(sort_key);
         }
     }
 }
@@ -174,11 +167,12 @@ impl Pixel {
     fn saturation(self) -> u32 {
         let c_min = self.r.min(self.g).min(self.b);
         let c_max = self.r.max(self.g).max(self.b);
+
         if c_max == 0 {
-            0
-        } else {
-            u32::from(c_max - c_min) / u32::from(c_max)
+            return 0;
         }
+
+        60_000 * u32::from(c_max - c_min) / u32::from(c_max)
     }
 
     fn hue(self) -> u32 {
